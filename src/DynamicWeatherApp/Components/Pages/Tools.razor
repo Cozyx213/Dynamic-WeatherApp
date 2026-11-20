@@ -4,74 +4,79 @@
 
 <PageTitle>Mini Weather Tools — Dynamic WeatherApp</PageTitle>
 
-<div class="section-header" style="margin-bottom: 18px;">
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <div>
-        <h1 class="hero-city" style="font-size: 1.65rem;">Mini Weather Tools</h1>
-        <div style="color: var(--text-secondary); font-size: 0.92rem; margin-top: 4px;">
+        <h1 class="font-display text-2xl font-bold tracking-tight">Mini Weather Tools</h1>
+        <p class="mt-1 text-sm text-slate-200/75">
             Interactive calculators synced with live telemetry or customizable for any scenario.
-        </div>
+        </p>
     </div>
 
     @if (WeatherState.CurrentSnapshot is { } snap)
     {
-        <button type="button" class="btn-primary" @onclick="SyncFromLiveWeather">
+        <button type="button"
+                class="cursor-pointer rounded-xl bg-sky-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-sky-300"
+                @onclick="SyncFromLiveWeather">
             ↻ Sync with @snap.LocationName
         </button>
     }
 </div>
 
-<div class="tools-grid">
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
     <!-- 1. Feels-Like, Heat Index & Wind Chill -->
-    <section class="glass-card">
-        <div class="section-header">
-            <h2 class="section-title">Heat Index & Wind Chill</h2>
-            <span class="mono" style="font-size: 0.75rem; color: var(--accent);">@_feelsResult.Mode</span>
-        </div>
-
-        <div class="form-grid">
-            <div class="field-group">
-                <label class="field-label">Air Temp (°C)</label>
-                <input class="field-input mono" type="number" step="0.5" @bind="_tempC" @bind:event="oninput" />
-            </div>
-            <div class="field-group">
-                <label class="field-label">Humidity (%)</label>
-                <input class="field-input mono" type="number" min="0" max="100" @bind="_humidity" @bind:event="oninput" />
-            </div>
-            <div class="field-group">
-                <label class="field-label">Wind (km/h)</label>
-                <input class="field-input mono" type="number" min="0" step="1" @bind="_windKmh" @bind:event="oninput" />
-            </div>
-        </div>
-
+    <section class="rounded-3xl border border-white/15 bg-slate-950/45 p-5 backdrop-blur-xl">
         @{
             _feelsResult = WeatherToolsCalculator.CalculateFeelsLike(_tempC, _humidity, _windKmh);
+            var feelsTag = _feelsResult.RiskLevel is "Danger" or "Extreme Cold"
+                ? "bg-rose-500/25 text-rose-200 border-rose-400/50"
+                : _feelsResult.RiskLevel is "Extreme Caution" or "High Wind Chill"
+                    ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
+                    : "bg-sky-500/25 text-sky-200 border-sky-400/50";
         }
-        <div class="result-panel">
-            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px;">
-                <span class="result-big">@WeatherState.FormatTempDetailed(_feelsResult.ApparentTempC)</span>
-                <span class="severity-tag @(_feelsResult.RiskLevel is "Danger" or "Extreme Cold" ? "critical" : _feelsResult.RiskLevel is "Extreme Caution" or "High Wind Chill" ? "warning" : "info")">
-                    @_feelsResult.RiskLevel
-                </span>
+        <div class="mb-3.5 flex items-center justify-between gap-2">
+            <h2 class="font-display text-sm font-semibold uppercase tracking-wider text-slate-200/80">Heat Index & Wind Chill</h2>
+            <span class="font-mono text-xs text-sky-300">@_feelsResult.Mode</span>
+        </div>
+
+        <div class="mb-4 grid grid-cols-3 gap-3">
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Air Temp (°C)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" step="0.5" @bind="_tempC" @bind:event="oninput" />
             </div>
-            <p style="margin: 8px 0 0; font-size: 0.88rem; color: var(--text-secondary);">@_feelsResult.Advice</p>
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Humidity (%)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" max="100" @bind="_humidity" @bind:event="oninput" />
+            </div>
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Wind (km/h)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" step="1" @bind="_windKmh" @bind:event="oninput" />
+            </div>
+        </div>
+
+        <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div class="flex items-baseline justify-between gap-3">
+                <span class="font-display text-3xl font-bold tabular-nums">@WeatherState.FormatTempDetailed(_feelsResult.ApparentTempC)</span>
+                <span class="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase @feelsTag">@_feelsResult.RiskLevel</span>
+            </div>
+            <p class="mt-2 text-sm text-slate-200/80">@_feelsResult.Advice</p>
         </div>
     </section>
 
     <!-- 2. UV Index & Sun Safety Advisor -->
-    <section class="glass-card">
-        <div class="section-header">
-            <h2 class="section-title">UV & Sun Safety Advisor</h2>
-            <span class="mono" style="font-size: 0.75rem; color: var(--accent);">Fitzpatrick Scale</span>
+    <section class="rounded-3xl border border-white/15 bg-slate-950/45 p-5 backdrop-blur-xl">
+        <div class="mb-3.5 flex items-center justify-between gap-2">
+            <h2 class="font-display text-sm font-semibold uppercase tracking-wider text-slate-200/80">UV & Sun Safety Advisor</h2>
+            <span class="font-mono text-xs text-sky-300">Fitzpatrick Scale</span>
         </div>
 
-        <div class="form-grid">
-            <div class="field-group">
-                <label class="field-label">UV Index (0–15)</label>
-                <input class="field-input mono" type="number" min="0" max="15" step="0.5" @bind="_uvIndex" @bind:event="oninput" />
+        <div class="mb-4 grid grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">UV Index (0–15)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" max="15" step="0.5" @bind="_uvIndex" @bind:event="oninput" />
             </div>
-            <div class="field-group">
-                <label class="field-label">Skin Type</label>
-                <select class="field-select" @bind="_skinType">
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Skin Type</label>
+                <select class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 text-sm outline-none focus:border-sky-400" @bind="_skinType">
                     <option value="1">Type I — Very Fair</option>
                     <option value="2">Type II — Fair</option>
                     <option value="3">Type III — Medium</option>
@@ -84,99 +89,105 @@
 
         @{
             var uvResult = WeatherToolsCalculator.CalculateUvSafety(_uvIndex, _skinType);
+            var uvTag = uvResult.RiskCategory is "Extreme" or "Very High"
+                ? "bg-rose-500/25 text-rose-200 border-rose-400/50"
+                : uvResult.RiskCategory is "High"
+                    ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
+                    : "bg-sky-500/25 text-sky-200 border-sky-400/50";
         }
-        <div class="result-panel">
-            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px;">
+        <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
-                    <span class="result-big">~@uvResult.SafeMinutes min</span>
-                    <span style="font-size: 0.82rem; color: var(--text-muted);"> unprotected window</span>
+                    <span class="font-display text-3xl font-bold tabular-nums">~@uvResult.SafeMinutes min</span>
+                    <span class="text-xs text-slate-300/65"> unprotected window</span>
                 </div>
-                <span class="severity-tag @(uvResult.RiskCategory is "Extreme" or "Very High" ? "critical" : uvResult.RiskCategory is "High" ? "warning" : "info")">
-                    @uvResult.RiskCategory · @uvResult.RecommendedSpf
-                </span>
+                <span class="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase @uvTag">@uvResult.RiskCategory · @uvResult.RecommendedSpf</span>
             </div>
-            <p style="margin: 8px 0 0; font-size: 0.88rem; color: var(--text-secondary);">@uvResult.Advice</p>
+            <p class="mt-2 text-sm text-slate-200/80">@uvResult.Advice</p>
         </div>
     </section>
 
     <!-- 3. Dew Point & Comfort Meter -->
-    <section class="glass-card">
-        <div class="section-header">
-            <h2 class="section-title">Dew Point & Comfort Meter</h2>
-            <span class="mono" style="font-size: 0.75rem; color: var(--accent);">Magnus Formula</span>
+    <section class="rounded-3xl border border-white/15 bg-slate-950/45 p-5 backdrop-blur-xl">
+        <div class="mb-3.5 flex items-center justify-between gap-2">
+            <h2 class="font-display text-sm font-semibold uppercase tracking-wider text-slate-200/80">Dew Point & Comfort Meter</h2>
+            <span class="font-mono text-xs text-sky-300">Magnus Formula</span>
         </div>
 
-        <div class="form-grid">
-            <div class="field-group">
-                <label class="field-label">Temp (°C)</label>
-                <input class="field-input mono" type="number" step="0.5" @bind="_dewTempC" @bind:event="oninput" />
+        <div class="mb-4 grid grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Temp (°C)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" step="0.5" @bind="_dewTempC" @bind:event="oninput" />
             </div>
-            <div class="field-group">
-                <label class="field-label">Relative Humidity (%)</label>
-                <input class="field-input mono" type="number" min="1" max="100" @bind="_dewHumidity" @bind:event="oninput" />
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Relative Humidity (%)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="1" max="100" @bind="_dewHumidity" @bind:event="oninput" />
             </div>
         </div>
 
         @{
             var dewResult = WeatherToolsCalculator.CalculateDewPoint(_dewTempC, _dewHumidity);
+            var dewTag = dewResult.DewPointC >= 24
+                ? "bg-rose-500/25 text-rose-200 border-rose-400/50"
+                : dewResult.DewPointC >= 19
+                    ? "bg-amber-500/25 text-amber-200 border-amber-400/50"
+                    : "bg-sky-500/25 text-sky-200 border-sky-400/50";
         }
-        <div class="result-panel">
-            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px;">
-                <span class="result-big">@WeatherState.FormatTempDetailed(dewResult.DewPointC)</span>
-                <span class="severity-tag @(dewResult.DewPointC >= 24 ? "critical" : dewResult.DewPointC >= 19 ? "warning" : "info")">
-                    @dewResult.ComfortLevel
-                </span>
+        <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div class="flex items-baseline justify-between gap-3">
+                <span class="font-display text-3xl font-bold tabular-nums">@WeatherState.FormatTempDetailed(dewResult.DewPointC)</span>
+                <span class="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase @dewTag">@dewResult.ComfortLevel</span>
             </div>
-            <p style="margin: 8px 0 0; font-size: 0.88rem; color: var(--text-secondary);">@dewResult.IndoorAdvice</p>
+            <p class="mt-2 text-sm text-slate-200/80">@dewResult.IndoorAdvice</p>
         </div>
     </section>
 
     <!-- 4. Rain, Commute & Outfit Planner -->
-    <section class="glass-card">
-        <div class="section-header">
-            <h2 class="section-title">Commute & Outfit Planner</h2>
-            <span class="mono" style="font-size: 0.75rem; color: var(--accent);">Smart Checklist</span>
+    <section class="rounded-3xl border border-white/15 bg-slate-950/45 p-5 backdrop-blur-xl">
+        <div class="mb-3.5 flex items-center justify-between gap-2">
+            <h2 class="font-display text-sm font-semibold uppercase tracking-wider text-slate-200/80">Commute & Outfit Planner</h2>
+            <span class="font-mono text-xs text-sky-300">Smart Checklist</span>
         </div>
 
-        <div class="form-grid">
-            <div class="field-group">
-                <label class="field-label">Temp (°C)</label>
-                <input class="field-input mono" type="number" step="0.5" @bind="_outfitTempC" @bind:event="oninput" />
+        <div class="mb-4 grid grid-cols-3 gap-3">
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Temp (°C)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" step="0.5" @bind="_outfitTempC" @bind:event="oninput" />
             </div>
-            <div class="field-group">
-                <label class="field-label">Rain Chance (%)</label>
-                <input class="field-input mono" type="number" min="0" max="100" @bind="_outfitRainProb" @bind:event="oninput" />
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Rain (%)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" max="100" @bind="_outfitRainProb" @bind:event="oninput" />
             </div>
-            <div class="field-group">
-                <label class="field-label">Wind (km/h)</label>
-                <input class="field-input mono" type="number" min="0" @bind="_outfitWindKmh" @bind:event="oninput" />
+            <div class="flex flex-col gap-1">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Wind (km/h)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" @bind="_outfitWindKmh" @bind:event="oninput" />
             </div>
         </div>
 
         @{
             var plan = WeatherToolsCalculator.BuildOutfitPlan(_outfitTempC, _outfitRainProb, _outfitWindKmh, _uvIndex);
         }
-        <div class="result-panel">
-            <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px;">
-                <span class="result-big">@plan.OutdoorScore / 100</span>
-                <span style="font-size: 0.85rem; color: var(--text-secondary);">@plan.Summary</span>
+        <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <span class="font-display text-3xl font-bold tabular-nums">@plan.OutdoorScore / 100</span>
+                <span class="text-xs text-slate-200/80">@plan.Summary</span>
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px;">
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                    <div class="field-label">Recommended Layers</div>
-                    <ul class="checklist">
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/65">Recommended Layers</div>
+                    <ul class="mt-1.5 space-y-1 text-sm text-slate-200/85">
                         @foreach (var layer in plan.Layers)
                         {
-                            <li>@layer</li>
+                            <li><span class="mr-1.5 text-sky-400">→</span>@layer</li>
                         }
                     </ul>
                 </div>
                 <div>
-                    <div class="field-label">Gear Checklist</div>
-                    <ul class="checklist">
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/65">Gear Checklist</div>
+                    <ul class="mt-1.5 space-y-1 text-sm text-slate-200/85">
                         @foreach (var gear in plan.GearChecklist)
                         {
-                            <li>@gear</li>
+                            <li><span class="mr-1.5 text-sky-400">→</span>@gear</li>
                         }
                     </ul>
                 </div>
@@ -185,41 +196,41 @@
     </section>
 
     <!-- 5. Instant Weather Unit Converter -->
-    <section class="glass-card tool-card-wide">
-        <div class="section-header">
-            <h2 class="section-title">Instant Weather Unit Converter</h2>
-            <span class="mono" style="font-size: 0.75rem; color: var(--accent);">Temp · Wind · Pressure · Rain</span>
+    <section class="rounded-3xl border border-white/15 bg-slate-950/45 p-5 backdrop-blur-xl lg:col-span-2">
+        <div class="mb-3.5 flex items-center justify-between gap-2">
+            <h2 class="font-display text-sm font-semibold uppercase tracking-wider text-slate-200/80">Instant Weather Unit Converter</h2>
+            <span class="font-mono text-xs text-sky-300">Temp · Wind · Pressure · Rain</span>
         </div>
 
-        <div class="form-grid">
-            <div class="field-group">
-                <label class="field-label">Temperature (°C)</label>
-                <input class="field-input mono" type="number" step="0.5" @bind="_convTempC" @bind:event="oninput" />
-                <div class="mono" style="font-size: 0.8rem; color: var(--text-secondary);">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="flex flex-col gap-1.5">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Temperature (°C)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" step="0.5" @bind="_convTempC" @bind:event="oninput" />
+                <div class="font-mono text-xs text-slate-200/80">
                     @WeatherToolsCalculator.CelsiusToFahrenheit(_convTempC) °F · @WeatherToolsCalculator.CelsiusToKelvin(_convTempC) K
                 </div>
             </div>
 
-            <div class="field-group">
-                <label class="field-label">Wind Speed (km/h)</label>
-                <input class="field-input mono" type="number" min="0" step="1" @bind="_convWindKmh" @bind:event="oninput" />
-                <div class="mono" style="font-size: 0.8rem; color: var(--text-secondary);">
+            <div class="flex flex-col gap-1.5">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Wind Speed (km/h)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" step="1" @bind="_convWindKmh" @bind:event="oninput" />
+                <div class="font-mono text-xs text-slate-200/80">
                     @WeatherToolsCalculator.KmhToMph(_convWindKmh) mph · @WeatherToolsCalculator.KmhToMs(_convWindKmh) m/s · @WeatherToolsCalculator.KmhToKnots(_convWindKmh) kt
                 </div>
             </div>
 
-            <div class="field-group">
-                <label class="field-label">Pressure (hPa)</label>
-                <input class="field-input mono" type="number" min="850" max="1100" step="0.5" @bind="_convPressureHpa" @bind:event="oninput" />
-                <div class="mono" style="font-size: 0.8rem; color: var(--text-secondary);">
+            <div class="flex flex-col gap-1.5">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Pressure (hPa)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="850" max="1100" step="0.5" @bind="_convPressureHpa" @bind:event="oninput" />
+                <div class="font-mono text-xs text-slate-200/80">
                     @WeatherToolsCalculator.HpaToInHg(_convPressureHpa) inHg · @WeatherToolsCalculator.HpaToMmHg(_convPressureHpa) mmHg
                 </div>
             </div>
 
-            <div class="field-group">
-                <label class="field-label">Precipitation (mm)</label>
-                <input class="field-input mono" type="number" min="0" step="0.5" @bind="_convPrecipMm" @bind:event="oninput" />
-                <div class="mono" style="font-size: 0.8rem; color: var(--text-secondary);">
+            <div class="flex flex-col gap-1.5">
+                <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-300/75">Precipitation (mm)</label>
+                <input class="h-10 rounded-xl border border-white/15 bg-slate-950/60 px-3 font-mono text-sm outline-none focus:border-sky-400" type="number" min="0" step="0.5" @bind="_convPrecipMm" @bind:event="oninput" />
+                <div class="font-mono text-xs text-slate-200/80">
                     @WeatherToolsCalculator.MmToInches(_convPrecipMm) inches
                 </div>
             </div>

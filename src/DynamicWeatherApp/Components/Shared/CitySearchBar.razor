@@ -1,28 +1,31 @@
 @inject WeatherApiService WeatherApi
 @inject AppWeatherState WeatherState
 
-<div class="location-toolbar">
-    <div class="search-row">
-        <div class="search-input-wrap">
-            <span class="search-icon">⌕</span>
-            <input class="search-input"
+<div class="mb-5 flex flex-col gap-3">
+    <div class="relative flex gap-2.5">
+        <div class="relative flex-1">
+            <span class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-300/70">⌕</span>
+            <input class="h-11 w-full rounded-2xl border border-white/15 bg-slate-950/65 pr-4 pl-10 text-sm text-white placeholder-slate-300/50 outline-none backdrop-blur-lg transition focus:border-sky-400 focus:ring-2 focus:ring-sky-400/30"
                    type="search"
-                   placeholder="Search any city worldwide (e.g. Cebu, Tokyo, Reykjavik, Paris)..."
+                   placeholder="Search any city worldwide (e.g. Cebu, Manila, Tokyo, Reykjavik)..."
                    value="@_query"
                    @oninput="OnQueryInput"
                    @onkeydown="OnKeyDown" />
 
             @if (_results.Count > 0)
             {
-                <div class="search-dropdown">
+                <div class="absolute top-full right-0 left-0 z-30 mt-1.5 overflow-hidden rounded-2xl border border-white/20 bg-slate-950/95 shadow-2xl backdrop-blur-xl">
                     @foreach (var item in _results)
                     {
-                        <button type="button" class="search-result-item" @onclick="() => SelectSearchResultAsync(item)">
+                        <button type="button"
+                                disabled="@_savingCity"
+                                class="flex w-full cursor-pointer items-center justify-between border-b border-white/10 px-4 py-3 text-left transition last:border-b-0 hover:bg-white/10 disabled:opacity-50"
+                                @onclick="() => SelectSearchResultAsync(item)">
                             <div>
-                                <strong>@item.Name</strong>
-                                <div style="font-size: 0.78rem; color: var(--text-muted);">@item.Subtitle</div>
+                                <div class="text-sm font-semibold text-white">@item.Name</div>
+                                <div class="text-xs text-slate-400">@item.Subtitle</div>
                             </div>
-                            <span class="mono" style="font-size: 0.75rem; color: var(--text-secondary);">
+                            <span class="font-mono text-xs text-slate-300">
                                 @item.Latitude.ToString("0.00"), @item.Longitude.ToString("0.00")
                             </span>
                         </button>
@@ -30,23 +33,27 @@
                 </div>
             }
         </div>
-        <button type="button" class="btn-primary" @onclick="() => RunSearchAsync()" disabled="@_searching">
+        <button type="button"
+                class="h-11 cursor-pointer rounded-2xl bg-sky-400 px-5 text-sm font-bold text-slate-950 transition hover:bg-sky-300 disabled:opacity-50"
+                @onclick="() => RunSearchAsync()"
+                disabled="@(_searching || _savingCity)">
             @(_searching ? "Searching..." : "Search")
         </button>
     </div>
 
-    <div class="saved-cities-strip">
+    <div class="flex flex-wrap gap-2">
         @foreach (var city in WeatherState.SavedLocations)
         {
             var isSelected = WeatherState.SelectedLocation?.Id == city.Id;
-            <div class="city-chip @(isSelected ? "selected" : "")" @onclick="() => WeatherState.SelectLocationAsync(city)">
+            <div class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition @(isSelected ? "border-sky-400 bg-sky-400/20 text-white" : "border-white/15 bg-slate-950/45 text-slate-200 hover:border-white/30 hover:bg-white/10")"
+                 @onclick="() => WeatherState.SelectLocationAsync(city)">
                 <span>@city.Name</span>
                 @if (!string.IsNullOrWhiteSpace(city.Country))
                 {
-                    <span style="font-size: 0.75rem; color: var(--text-muted);">@city.Country</span>
+                    <span class="text-xs text-slate-300/60">@city.Country</span>
                 }
                 <button type="button"
-                        class="chip-action"
+                        class="cursor-pointer px-0.5 text-xs opacity-75 transition hover:opacity-100"
                         title="@(city.IsDefault ? "Default city" : "Set as default city")"
                         @onclick:stopPropagation="true"
                         @onclick="() => WeatherState.SetDefaultLocationAsync(city.Id)">
@@ -55,8 +62,8 @@
                 @if (WeatherState.SavedLocations.Count > 1)
                 {
                     <button type="button"
-                            class="chip-action"
-                            title="Remove saved city"
+                            class="cursor-pointer px-0.5 text-xs opacity-70 transition hover:text-rose-300 hover:opacity-100"
+                            title="Soft-delete saved city"
                             @onclick:stopPropagation="true"
                             @onclick="() => WeatherState.RemoveLocationAsync(city.Id)">
                         ✕
@@ -71,6 +78,7 @@
     private string _query = string.Empty;
     private List<GeoSearchResult> _results = [];
     private bool _searching;
+    private bool _savingCity;
     private CancellationTokenSource? _debounceCts;
 
     private async Task OnQueryInput(ChangeEventArgs e)
@@ -99,14 +107,8 @@
 
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter")
-        {
-            await RunSearchAsync();
-        }
-        else if (e.Key == "Escape")
-        {
-            _results.Clear();
-        }
+        if (e.Key == "Enter") await RunSearchAsync();
+        else if (e.Key == "Escape") _results.Clear();
     }
 
     private async Task RunSearchAsync(CancellationToken ct = default)
@@ -125,8 +127,17 @@
 
     private async Task SelectSearchResultAsync(GeoSearchResult city)
     {
-        _results.Clear();
-        _query = string.Empty;
-        await WeatherState.AddAndSelectCityAsync(city);
+        if (_savingCity) return;
+        _savingCity = true;
+        try
+        {
+            _results.Clear();
+            _query = string.Empty;
+            await WeatherState.AddAndSelectCityAsync(city);
+        }
+        finally
+        {
+            _savingCity = false;
+        }
     }
 }

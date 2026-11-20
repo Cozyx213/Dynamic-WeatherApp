@@ -1,0 +1,12 @@
+{
+  "name": "dynamic-weather-app",
+  "private": true,
+  "scripts": {
+    "css:build": "tailwindcss -i ./Styles/app.input.css -o ./wwwroot/app.css --minify",
+    "css:watch": "tailwindcss -i ./Styles/app.input.css -o ./wwwroot/app.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  }
+}

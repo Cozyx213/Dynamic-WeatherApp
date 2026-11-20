@@ -3,22 +3,21 @@
 @if (WeatherState.ActiveAlerts.Count > 0)
 {
     var topAlert = WeatherState.ActiveAlerts[0];
-    var severityClass = topAlert.Severity.ToString().ToLowerInvariant();
-    <div class="alert-banner severity-@severityClass" role="status">
-        <div class="alert-banner-main">
-            <span class="severity-tag @severityClass">@topAlert.Severity</span>
-            <strong>@topAlert.Title</strong>
-            <span style="color: var(--text-secondary); font-size: 0.9rem;">@topAlert.Message</span>
+    var (bgClass, tagClass) = topAlert.Severity switch
+    {
+        AlertSeverity.Critical => ("bg-rose-950/65 border-rose-400/50", "bg-rose-500/25 text-rose-200 border-rose-400/50"),
+        AlertSeverity.Warning => ("bg-amber-950/60 border-amber-400/50", "bg-amber-500/25 text-amber-200 border-amber-400/50"),
+        _ => ("bg-sky-950/60 border-sky-400/45", "bg-sky-500/25 text-sky-200 border-sky-400/50")
+    };
+
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 backdrop-blur-lg @bgClass" role="status">
+        <div class="flex flex-wrap items-center gap-2.5">
+            <span class="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider @tagClass">@topAlert.Severity</span>
+            <strong class="text-sm">@topAlert.Title</strong>
+            <span class="text-sm text-slate-200/80">@topAlert.Message</span>
         </div>
-        <a href="/alerts" class="btn-ghost" style="white-space: nowrap;">
-            @if (WeatherState.ActiveAlerts.Count > 1)
-            {
-                <span>View all @WeatherState.ActiveAlerts.Count alerts →</span>
-            }
-            else
-            {
-                <span>Inspect alert →</span>
-            }
+        <a href="/alerts" class="rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition hover:bg-white/20">
+            @(WeatherState.ActiveAlerts.Count > 1 ? $"View all {WeatherState.ActiveAlerts.Count} alerts →" : "Inspect alert →")
         </a>
     </div>
 }
