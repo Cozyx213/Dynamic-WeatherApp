@@ -7,7 +7,7 @@ public static class AlertEvaluationService
 {
     public static List<ActiveWeatherAlert> Evaluate(
         WeatherSnapshot snapshot,
-        int? locationId,
+        long? locationId,
         IEnumerable<AlertRule> rules)
     {
         var alerts = new List<ActiveWeatherAlert>();

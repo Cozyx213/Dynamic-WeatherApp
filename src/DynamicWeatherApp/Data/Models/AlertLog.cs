@@ -1,30 +1,49 @@
-using System.ComponentModel.DataAnnotations;
+using Newtonsoft.Json;
+using Supabase.Postgrest.Attributes;
+using Supabase.Postgrest.Models;
 
 namespace DynamicWeatherApp.Data.Models;
 
-public class AlertLog
+[Table("alert_logs")]
+public class AlertLog : BaseModel
 {
-    public int Id { get; set; }
-    public int? SavedLocationId { get; set; }
-    public SavedLocation? SavedLocation { get; set; }
+    [PrimaryKey("id", false)]
+    public long Id { get; set; }
 
-    [Required, MaxLength(140)]
+    [Column("saved_location_id")]
+    public long? SavedLocationId { get; set; }
+
+    [Column("location_name")]
     public string LocationName { get; set; } = string.Empty;
 
-    [Required, MaxLength(160)]
+    [Column("title")]
     public string Title { get; set; } = string.Empty;
 
-    [Required, MaxLength(500)]
+    [Column("message")]
     public string Message { get; set; } = string.Empty;
 
-    public AlertSeverity Severity { get; set; } = AlertSeverity.Warning;
+    [Column("severity")]
+    public string SeverityName { get; set; } = nameof(AlertSeverity.Warning);
 
-    [MaxLength(40)]
+    [Column("source")]
     public string Source { get; set; } = "System";
 
-    [MaxLength(160)]
+    [Column("rule_key")]
     public string RuleKey { get; set; } = string.Empty;
 
+    [Column("is_acknowledged")]
     public bool IsAcknowledged { get; set; }
+
+    [Column("deleted_at")]
+    public DateTime? DeletedAt { get; set; }
+
+    [Column("triggered_at")]
     public DateTime TriggeredAtUtc { get; set; } = DateTime.UtcNow;
+
+    [JsonIgnore]
+    public AlertSeverity Severity
+    {
+        get => Enum.TryParse<AlertSeverity>(SeverityName, out var s) ? s : AlertSeverity.Warning;
+        set => SeverityName = value.ToString();
+    }
 }

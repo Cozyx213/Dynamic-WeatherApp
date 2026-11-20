@@ -1,18 +1,17 @@
-using DynamicWeatherApp.Data;
 using DynamicWeatherApp.Data.Models;
-using Microsoft.EntityFrameworkCore;
+using static Supabase.Postgrest.Constants;
 
 namespace DynamicWeatherApp.Services;
 
 public class WeatherDataStore
 {
-    private readonly IDbContextFactory<WeatherDbContext>? _dbFactory;
+    private readonly Supabase.Client? _supabase;
     private readonly ILogger<WeatherDataStore> _logger;
     private readonly SemaphoreSlim _initLock = new(1, 1);
 
     private bool _initialized;
-    private bool _useDatabase;
-    private int _nextId = 100;
+    private bool _useSupabase;
+    private long _nextId = 100;
 
     private readonly List<SavedLocation> _memoryLocations = [];
     private readonly List<AlertRule> _memoryRules = [];
@@ -26,16 +25,16 @@ public class WeatherDataStore
         ThemeOverride = "auto"
     };
 
-    public bool IsUsingSupabase => _useDatabase;
-    public string StorageLabel => _useDatabase ? "Supabase PostgreSQL" : "Local Memory (Fallback)";
+    public bool IsUsingSupabase => _useSupabase;
+    public string StorageLabel => _useSupabase ? "Supabase Data API" : "Local Memory (Fallback)";
     public string StatusDetail { get; private set; } = "Initializing storage...";
 
     public WeatherDataStore(
         ILogger<WeatherDataStore> logger,
-        IDbContextFactory<WeatherDbContext>? dbFactory = null)
+        Supabase.Client? supabase = null)
     {
         _logger = logger;
-        _dbFactory = dbFactory;
+        _supabase = supabase;
         SeedMemoryDefaults();
     }
 
@@ -48,50 +47,31 @@ public class WeatherDataStore
         {
             if (_initialized) return;
 
-            if (_dbFactory is null)
+            if (_supabase is null)
             {
-                _useDatabase = false;
-                StatusDetail = "Set DATABASE_URL or user-secrets with your Supabase password to enable PostgreSQL persistence.";
+                _useSupabase = false;
+                StatusDetail = "Set SUPABASE_URL and SUPABASE_KEY in .env (from Supabase Dashboard -> Settings -> API Keys) to connect.";
                 _initialized = true;
                 return;
             }
 
             try
             {
-                await using var db = await _dbFactory.CreateDbContextAsync(ct);
-                await db.Database.EnsureCreatedAsync(ct);
+                // Single probe request to verify tables, GRANT, and RLS policies
+                var probe = await _supabase.From<SavedLocation>()
+                    .Where(x => x.DeletedAt == null)
+                    .Order(x => x.Id, Ordering.Ascending)
+                    .Range(0, 49)
+                    .Get(ct);
 
-                if (!await db.SavedLocations.AnyAsync(ct))
-                {
-                    var starterCities = CreateStarterLocations();
-                    db.SavedLocations.AddRange(starterCities);
-                    await db.SaveChangesAsync(ct);
-
-                    var defaultCity = starterCities[0];
-                    db.AlertRules.AddRange(CreateStarterRules(defaultCity.Id));
-                    await db.SaveChangesAsync(ct);
-                }
-
-                if (!await db.UserPreferences.AnyAsync(ct))
-                {
-                    db.UserPreferences.Add(new UserPreference
-                    {
-                        TemperatureUnit = "C",
-                        WindUnit = "kmh",
-                        AnimationsEnabled = true,
-                        ThemeOverride = "auto"
-                    });
-                    await db.SaveChangesAsync(ct);
-                }
-
-                _useDatabase = true;
-                StatusDetail = "Connected to Supabase PostgreSQL.";
+                _useSupabase = true;
+                StatusDetail = $"Connected to Supabase Data API ({probe.Models.Count} active saved locations).";
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not connect to Supabase PostgreSQL; falling back to local in-memory store.");
-                _useDatabase = false;
-                StatusDetail = $"Supabase unavailable ({ex.GetType().Name}) — running with local in-memory fallback.";
+                _logger.LogWarning(ex, "Supabase Data API check failed; falling back to local in-memory store.");
+                _useSupabase = false;
+                StatusDetail = $"Supabase unavailable ({ex.Message}) — run database/schema.sql in Supabase SQL Editor and check .env.";
             }
 
             _initialized = true;
@@ -105,122 +85,139 @@ public class WeatherDataStore
     public async Task<List<SavedLocation>> GetLocationsAsync(CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
             return _memoryLocations
+                .Where(l => l.DeletedAt == null)
                 .OrderByDescending(l => l.IsDefault)
                 .ThenBy(l => l.Name)
+                .Take(50)
                 .ToList();
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        return await db.SavedLocations
-            .AsNoTracking()
-            .OrderByDescending(l => l.IsDefault)
-            .ThenBy(l => l.Name)
-            .ToListAsync(ct);
+        var response = await _supabase.From<SavedLocation>()
+            .Where(l => l.DeletedAt == null)
+            .Order(l => l.IsDefault, Ordering.Descending)
+            .Order(l => l.Id, Ordering.Ascending)
+            .Range(0, 49)
+            .Get(ct);
+
+        return response.Models;
     }
 
     public async Task<SavedLocation> AddOrGetLocationAsync(SavedLocation location, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
-        {
-            var existing = _memoryLocations.FirstOrDefault(l =>
-                Math.Abs(l.Latitude - location.Latitude) < 0.05 &&
-                Math.Abs(l.Longitude - location.Longitude) < 0.05);
-            if (existing is not null) return existing;
+        var existingList = await GetLocationsAsync(ct);
+        var existing = existingList.FirstOrDefault(l =>
+            Math.Abs(l.Latitude - location.Latitude) < 0.05 &&
+            Math.Abs(l.Longitude - location.Longitude) < 0.05);
+        if (existing is not null) return existing;
 
+        location.IsDefault = existingList.Count == 0;
+        location.CreatedAtUtc = DateTime.UtcNow;
+
+        if (!_useSupabase || _supabase is null)
+        {
             location.Id = Interlocked.Increment(ref _nextId);
-            location.CreatedAtUtc = DateTime.UtcNow;
-            if (_memoryLocations.Count == 0) location.IsDefault = true;
             _memoryLocations.Add(location);
             return location;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var existingDb = await db.SavedLocations.FirstOrDefaultAsync(l =>
-            Math.Abs(l.Latitude - location.Latitude) < 0.05 &&
-            Math.Abs(l.Longitude - location.Longitude) < 0.05, ct);
-        if (existingDb is not null) return existingDb;
-
-        location.CreatedAtUtc = DateTime.UtcNow;
-        if (!await db.SavedLocations.AnyAsync(ct)) location.IsDefault = true;
-        db.SavedLocations.Add(location);
-        await db.SaveChangesAsync(ct);
-        return location;
+        var res = await _supabase.From<SavedLocation>().Insert(location, cancellationToken: ct);
+        return res.Models.FirstOrDefault() ?? location;
     }
 
-    public async Task SetDefaultLocationAsync(int locationId, CancellationToken ct = default)
+    public async Task SetDefaultLocationAsync(long locationId, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
-            foreach (var loc in _memoryLocations)
+            foreach (var loc in _memoryLocations.Where(l => l.DeletedAt == null))
             {
                 loc.IsDefault = loc.Id == locationId;
             }
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var all = await db.SavedLocations.ToListAsync(ct);
-        foreach (var loc in all)
-        {
-            loc.IsDefault = loc.Id == locationId;
-        }
-        await db.SaveChangesAsync(ct);
+        await _supabase.From<SavedLocation>()
+            .Where(l => l.IsDefault == true)
+            .Set(l => l.IsDefault, false)
+            .Update(cancellationToken: ct);
+
+        await _supabase.From<SavedLocation>()
+            .Where(l => l.Id == locationId)
+            .Set(l => l.IsDefault, true)
+            .Update(cancellationToken: ct);
     }
 
-    public async Task DeleteLocationAsync(int locationId, CancellationToken ct = default)
+    /// <summary>Soft delete: fills in deleted_at instead of removing the row.</summary>
+    public async Task SoftDeleteLocationAsync(long locationId, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        var now = DateTime.UtcNow;
+
+        if (!_useSupabase || _supabase is null)
         {
-            _memoryLocations.RemoveAll(l => l.Id == locationId);
-            _memoryRules.RemoveAll(r => r.SavedLocationId == locationId);
-            if (_memoryLocations.Count > 0 && !_memoryLocations.Any(l => l.IsDefault))
+            var loc = _memoryLocations.FirstOrDefault(l => l.Id == locationId);
+            if (loc is not null) loc.DeletedAt = now;
+            foreach (var rule in _memoryRules.Where(r => r.SavedLocationId == locationId && r.DeletedAt == null))
             {
-                _memoryLocations[0].IsDefault = true;
+                rule.DeletedAt = now;
+            }
+            var remaining = _memoryLocations.Where(l => l.DeletedAt == null).ToList();
+            if (remaining.Count > 0 && !remaining.Any(l => l.IsDefault))
+            {
+                remaining[0].IsDefault = true;
             }
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var entity = await db.SavedLocations.FindAsync([locationId], ct);
-        if (entity is null) return;
-        db.SavedLocations.Remove(entity);
-        await db.SaveChangesAsync(ct);
+        await _supabase.From<SavedLocation>()
+            .Where(l => l.Id == locationId)
+            .Set(l => l.DeletedAt!, now)
+            .Set(l => l.IsDefault, false)
+            .Update(cancellationToken: ct);
 
-        if (!await db.SavedLocations.AnyAsync(l => l.IsDefault, ct))
-        {
-            var first = await db.SavedLocations.FirstOrDefaultAsync(ct);
-            if (first is not null)
-            {
-                first.IsDefault = true;
-                await db.SaveChangesAsync(ct);
-            }
-        }
+        await _supabase.From<AlertRule>()
+            .Where(r => r.SavedLocationId == locationId)
+            .Set(r => r.DeletedAt!, now)
+            .Update(cancellationToken: ct);
     }
 
-    public async Task<List<AlertRule>> GetAlertRulesAsync(CancellationToken ct = default)
+    public async Task<List<AlertRule>> GetAlertRulesAsync(List<SavedLocation>? cachedLocations = null, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        var locations = cachedLocations ?? await GetLocationsAsync(ct);
+        var locLookup = locations.ToDictionary(l => l.Id);
+
+        List<AlertRule> rules;
+        if (!_useSupabase || _supabase is null)
         {
-            foreach (var rule in _memoryRules)
-            {
-                rule.SavedLocation = _memoryLocations.FirstOrDefault(l => l.Id == rule.SavedLocationId);
-            }
-            return _memoryRules.OrderByDescending(r => r.CreatedAtUtc).ToList();
+            rules = _memoryRules
+                .Where(r => r.DeletedAt == null)
+                .OrderByDescending(r => r.CreatedAtUtc)
+                .Take(50)
+                .ToList();
+        }
+        else
+        {
+            var response = await _supabase.From<AlertRule>()
+                .Where(r => r.DeletedAt == null)
+                .Order(r => r.CreatedAtUtc, Ordering.Descending)
+                .Range(0, 49)
+                .Get(ct);
+            rules = response.Models;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        return await db.AlertRules
-            .AsNoTracking()
-            .Include(r => r.SavedLocation)
-            .OrderByDescending(r => r.CreatedAtUtc)
-            .ToListAsync(ct);
+        foreach (var rule in rules)
+        {
+            if (locLookup.TryGetValue(rule.SavedLocationId, out var loc))
+            {
+                rule.SavedLocation = loc;
+            }
+        }
+        return rules;
     }
 
     public async Task<AlertRule> AddAlertRuleAsync(AlertRule rule, CancellationToken ct = default)
@@ -228,141 +225,169 @@ public class WeatherDataStore
         await InitializeAsync(ct);
         rule.CreatedAtUtc = DateTime.UtcNow;
 
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
             rule.Id = Interlocked.Increment(ref _nextId);
-            rule.SavedLocation = _memoryLocations.FirstOrDefault(l => l.Id == rule.SavedLocationId);
+            rule.SavedLocation = _memoryLocations.FirstOrDefault(l => l.Id == rule.SavedLocationId && l.DeletedAt == null);
             _memoryRules.Add(rule);
             return rule;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        db.AlertRules.Add(rule);
-        await db.SaveChangesAsync(ct);
-        return rule;
+        var res = await _supabase.From<AlertRule>().Insert(rule, cancellationToken: ct);
+        return res.Models.FirstOrDefault() ?? rule;
     }
 
-    public async Task ToggleAlertRuleAsync(int ruleId, bool enabled, CancellationToken ct = default)
+    public async Task UpdateAlertRuleAsync(long ruleId, double threshold, AlertSeverity severity, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
-            var rule = _memoryRules.FirstOrDefault(r => r.Id == ruleId);
+            var rule = _memoryRules.FirstOrDefault(r => r.Id == ruleId && r.DeletedAt == null);
+            if (rule is not null)
+            {
+                rule.Threshold = threshold;
+                rule.Severity = severity;
+            }
+            return;
+        }
+
+        await _supabase.From<AlertRule>()
+            .Where(r => r.Id == ruleId)
+            .Set(r => r.Threshold, threshold)
+            .Set(r => r.SeverityName, severity.ToString())
+            .Update(cancellationToken: ct);
+    }
+
+    public async Task ToggleAlertRuleAsync(long ruleId, bool enabled, CancellationToken ct = default)
+    {
+        await InitializeAsync(ct);
+        if (!_useSupabase || _supabase is null)
+        {
+            var rule = _memoryRules.FirstOrDefault(r => r.Id == ruleId && r.DeletedAt == null);
             if (rule is not null) rule.IsEnabled = enabled;
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var entity = await db.AlertRules.FindAsync([ruleId], ct);
-        if (entity is null) return;
-        entity.IsEnabled = enabled;
-        await db.SaveChangesAsync(ct);
+        await _supabase.From<AlertRule>()
+            .Where(r => r.Id == ruleId)
+            .Set(r => r.IsEnabled, enabled)
+            .Update(cancellationToken: ct);
     }
 
-    public async Task DeleteAlertRuleAsync(int ruleId, CancellationToken ct = default)
+    /// <summary>Soft delete: fills in deleted_at instead of removing the row.</summary>
+    public async Task SoftDeleteAlertRuleAsync(long ruleId, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        var now = DateTime.UtcNow;
+
+        if (!_useSupabase || _supabase is null)
         {
-            _memoryRules.RemoveAll(r => r.Id == ruleId);
+            var rule = _memoryRules.FirstOrDefault(r => r.Id == ruleId);
+            if (rule is not null) rule.DeletedAt = now;
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var entity = await db.AlertRules.FindAsync([ruleId], ct);
-        if (entity is null) return;
-        db.AlertRules.Remove(entity);
-        await db.SaveChangesAsync(ct);
+        await _supabase.From<AlertRule>()
+            .Where(r => r.Id == ruleId)
+            .Set(r => r.DeletedAt!, now)
+            .Update(cancellationToken: ct);
     }
 
     public async Task<List<AlertLog>> GetAlertLogsAsync(int take = 50, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
             return _memoryLogs
+                .Where(l => l.DeletedAt == null)
                 .OrderByDescending(l => l.TriggeredAtUtc)
                 .Take(take)
                 .ToList();
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        return await db.AlertLogs
-            .AsNoTracking()
-            .OrderByDescending(l => l.TriggeredAtUtc)
-            .Take(take)
-            .ToListAsync(ct);
+        var response = await _supabase.From<AlertLog>()
+            .Where(l => l.DeletedAt == null)
+            .Order(l => l.TriggeredAtUtc, Ordering.Descending)
+            .Range(0, Math.Max(0, take - 1))
+            .Get(ct);
+
+        return response.Models;
     }
 
-    public async Task RecordAlertLogIfNewAsync(AlertLog log, TimeSpan cooldown, CancellationToken ct = default)
+    public async Task RecordAlertLogIfNewAsync(AlertLog log, List<AlertLog> recentLogs, TimeSpan cooldown, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
         var cutoff = DateTime.UtcNow - cooldown;
-
-        if (!_useDatabase || _dbFactory is null)
+        if (recentLogs.Any(l => l.RuleKey == log.RuleKey && l.TriggeredAtUtc >= cutoff))
         {
-            var exists = _memoryLogs.Any(l => l.RuleKey == log.RuleKey && l.TriggeredAtUtc >= cutoff);
-            if (exists) return;
-
-            log.Id = Interlocked.Increment(ref _nextId);
-            log.TriggeredAtUtc = DateTime.UtcNow;
-            _memoryLogs.Insert(0, log);
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var existsDb = await db.AlertLogs.AnyAsync(l => l.RuleKey == log.RuleKey && l.TriggeredAtUtc >= cutoff, ct);
-        if (existsDb) return;
-
         log.TriggeredAtUtc = DateTime.UtcNow;
-        db.AlertLogs.Add(log);
-        await db.SaveChangesAsync(ct);
+        if (!_useSupabase || _supabase is null)
+        {
+            log.Id = Interlocked.Increment(ref _nextId);
+            _memoryLogs.Insert(0, log);
+            recentLogs.Insert(0, log);
+            return;
+        }
+
+        var res = await _supabase.From<AlertLog>().Insert(log, cancellationToken: ct);
+        var inserted = res.Models.FirstOrDefault() ?? log;
+        recentLogs.Insert(0, inserted);
     }
 
-    public async Task AcknowledgeAlertLogAsync(int logId, CancellationToken ct = default)
+    public async Task AcknowledgeAlertLogAsync(long logId, CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
             var log = _memoryLogs.FirstOrDefault(l => l.Id == logId);
             if (log is not null) log.IsAcknowledged = true;
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var entity = await db.AlertLogs.FindAsync([logId], ct);
-        if (entity is null) return;
-        entity.IsAcknowledged = true;
-        await db.SaveChangesAsync(ct);
+        await _supabase.From<AlertLog>()
+            .Where(l => l.Id == logId)
+            .Set(l => l.IsAcknowledged, true)
+            .Update(cancellationToken: ct);
     }
 
+    /// <summary>Soft-archives acknowledged alert logs by setting deleted_at.</summary>
     public async Task ClearAcknowledgedLogsAsync(CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        var now = DateTime.UtcNow;
+
+        if (!_useSupabase || _supabase is null)
         {
-            _memoryLogs.RemoveAll(l => l.IsAcknowledged);
+            foreach (var log in _memoryLogs.Where(l => l.IsAcknowledged && l.DeletedAt == null))
+            {
+                log.DeletedAt = now;
+            }
             return;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var acked = await db.AlertLogs.Where(l => l.IsAcknowledged).ToListAsync(ct);
-        if (acked.Count == 0) return;
-        db.AlertLogs.RemoveRange(acked);
-        await db.SaveChangesAsync(ct);
+        await _supabase.From<AlertLog>()
+            .Where(l => l.IsAcknowledged == true)
+            .Set(l => l.DeletedAt!, now)
+            .Update(cancellationToken: ct);
     }
 
     public async Task<UserPreference> GetPreferenceAsync(CancellationToken ct = default)
     {
         await InitializeAsync(ct);
-        if (!_useDatabase || _dbFactory is null)
+        if (!_useSupabase || _supabase is null)
         {
             return _memoryPreference;
         }
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var pref = await db.UserPreferences.AsNoTracking().FirstOrDefaultAsync(ct);
-        return pref ?? _memoryPreference;
+        var response = await _supabase.From<UserPreference>()
+            .Order(p => p.Id, Ordering.Ascending)
+            .Range(0, 0)
+            .Get(ct);
+
+        return response.Models.FirstOrDefault() ?? _memoryPreference;
     }
 
     public async Task SavePreferenceAsync(UserPreference preference, CancellationToken ct = default)
@@ -371,72 +396,64 @@ public class WeatherDataStore
         preference.UpdatedAtUtc = DateTime.UtcNow;
         _memoryPreference = preference;
 
-        if (!_useDatabase || _dbFactory is null) return;
+        if (!_useSupabase || _supabase is null) return;
 
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var existing = await db.UserPreferences.FirstOrDefaultAsync(ct);
-        if (existing is null)
+        if (preference.Id > 0)
         {
-            db.UserPreferences.Add(preference);
+            await _supabase.From<UserPreference>()
+                .Where(p => p.Id == preference.Id)
+                .Set(p => p.TemperatureUnit, preference.TemperatureUnit)
+                .Set(p => p.WindUnit, preference.WindUnit)
+                .Set(p => p.AnimationsEnabled, preference.AnimationsEnabled)
+                .Set(p => p.ThemeOverride, preference.ThemeOverride)
+                .Set(p => p.UpdatedAtUtc, preference.UpdatedAtUtc)
+                .Update(cancellationToken: ct);
         }
         else
         {
-            existing.TemperatureUnit = preference.TemperatureUnit;
-            existing.WindUnit = preference.WindUnit;
-            existing.AnimationsEnabled = preference.AnimationsEnabled;
-            existing.ThemeOverride = preference.ThemeOverride;
-            existing.UpdatedAtUtc = DateTime.UtcNow;
+            var res = await _supabase.From<UserPreference>().Insert(preference, cancellationToken: ct);
+            var saved = res.Models.FirstOrDefault();
+            if (saved is not null) preference.Id = saved.Id;
         }
-        await db.SaveChangesAsync(ct);
     }
 
     private void SeedMemoryDefaults()
     {
-        var starters = CreateStarterLocations();
-        for (var i = 0; i < starters.Count; i++)
+        var starters = new List<SavedLocation>
         {
-            starters[i].Id = i + 1;
-        }
+            new() { Id = 1, Name = "Cebu City", Country = "Philippines", Admin1 = "Central Visayas", Latitude = 10.3157, Longitude = 123.8854, Timezone = "Asia/Manila", IsDefault = true },
+            new() { Id = 2, Name = "Manila", Country = "Philippines", Admin1 = "Metro Manila", Latitude = 14.5995, Longitude = 120.9842, Timezone = "Asia/Manila" },
+            new() { Id = 3, Name = "Tokyo", Country = "Japan", Admin1 = "Tokyo", Latitude = 35.6762, Longitude = 139.6503, Timezone = "Asia/Tokyo" },
+            new() { Id = 4, Name = "London", Country = "United Kingdom", Admin1 = "England", Latitude = 51.5072, Longitude = -0.1276, Timezone = "Europe/London" }
+        };
         _memoryLocations.AddRange(starters);
 
-        var rules = CreateStarterRules(starters[0].Id);
-        for (var i = 0; i < rules.Count; i++)
-        {
-            rules[i].Id = i + 1;
-            rules[i].SavedLocation = starters[0];
-        }
-        _memoryRules.AddRange(rules);
+        _memoryRules.AddRange(
+        [
+            new()
+            {
+                Id = 1,
+                SavedLocationId = 1,
+                SavedLocation = starters[0],
+                Label = "High Heat Caution",
+                Metric = AlertMetric.Temperature,
+                Operator = ComparisonOperator.GreaterOrEqual,
+                Threshold = 33,
+                Severity = AlertSeverity.Warning,
+                IsEnabled = true
+            },
+            new()
+            {
+                Id = 2,
+                SavedLocationId = 1,
+                SavedLocation = starters[0],
+                Label = "Umbrella Rain Alert",
+                Metric = AlertMetric.RainProbability,
+                Operator = ComparisonOperator.GreaterOrEqual,
+                Threshold = 60,
+                Severity = AlertSeverity.Info,
+                IsEnabled = true
+            }
+        ]);
     }
-
-    private static List<SavedLocation> CreateStarterLocations() =>
-    [
-        new() { Name = "Manila", Country = "Philippines", Admin1 = "Metro Manila", Latitude = 14.5995, Longitude = 120.9842, Timezone = "Asia/Manila", IsDefault = true },
-        new() { Name = "Tokyo", Country = "Japan", Admin1 = "Tokyo", Latitude = 35.6762, Longitude = 139.6503, Timezone = "Asia/Tokyo" },
-        new() { Name = "London", Country = "United Kingdom", Admin1 = "England", Latitude = 51.5072, Longitude = -0.1276, Timezone = "Europe/London" },
-        new() { Name = "New York", Country = "United States", Admin1 = "New York", Latitude = 40.7128, Longitude = -74.0060, Timezone = "America/New_York" }
-    ];
-
-    private static List<AlertRule> CreateStarterRules(int defaultLocationId) =>
-    [
-        new()
-        {
-            SavedLocationId = defaultLocationId,
-            Label = "High Heat Caution",
-            Metric = AlertMetric.Temperature,
-            Operator = ComparisonOperator.GreaterOrEqual,
-            Threshold = 34,
-            Severity = AlertSeverity.Warning,
-            IsEnabled = true
-        },
-        new()
-        {
-            SavedLocationId = defaultLocationId,
-            Label = "Umbrella Rain Alert",
-            Metric = AlertMetric.RainProbability,
-            Operator = ComparisonOperator.GreaterOrEqual,
-            Threshold = 60,
-            Severity = AlertSeverity.Info,
-            IsEnabled = true
-        }
-    ];
 }

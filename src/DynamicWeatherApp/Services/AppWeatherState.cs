@@ -36,7 +36,7 @@ public class AppWeatherState(
             await dataStore.InitializeAsync();
             Preference = await dataStore.GetPreferenceAsync();
             SavedLocations = await dataStore.GetLocationsAsync();
-            AlertRules = await dataStore.GetAlertRulesAsync();
+            AlertRules = await dataStore.GetAlertRulesAsync(SavedLocations);
             AlertLogs = await dataStore.GetAlertLogsAsync();
 
             SelectedLocation = SavedLocations.FirstOrDefault(l => l.IsDefault)
@@ -86,7 +86,7 @@ public class AppWeatherState(
         return SelectedLocation;
     }
 
-    public async Task SetDefaultLocationAsync(int locationId)
+    public async Task SetDefaultLocationAsync(long locationId)
     {
         await dataStore.SetDefaultLocationAsync(locationId);
         SavedLocations = await dataStore.GetLocationsAsync();
@@ -97,11 +97,11 @@ public class AppWeatherState(
         Notify();
     }
 
-    public async Task RemoveLocationAsync(int locationId)
+    public async Task RemoveLocationAsync(long locationId)
     {
-        await dataStore.DeleteLocationAsync(locationId);
+        await dataStore.SoftDeleteLocationAsync(locationId);
         SavedLocations = await dataStore.GetLocationsAsync();
-        AlertRules = await dataStore.GetAlertRulesAsync();
+        AlertRules = await dataStore.GetAlertRulesAsync(SavedLocations);
 
         if (SelectedLocation?.Id == locationId)
         {
@@ -142,28 +142,36 @@ public class AppWeatherState(
     public async Task AddAlertRuleAsync(AlertRule rule)
     {
         await dataStore.AddAlertRuleAsync(rule);
-        AlertRules = await dataStore.GetAlertRulesAsync();
+        AlertRules = await dataStore.GetAlertRulesAsync(SavedLocations);
         await ReevaluateAlertsAsync();
         Notify();
     }
 
-    public async Task ToggleAlertRuleAsync(int ruleId, bool enabled)
+    public async Task UpdateAlertRuleAsync(long ruleId, double threshold, AlertSeverity severity)
+    {
+        await dataStore.UpdateAlertRuleAsync(ruleId, threshold, severity);
+        AlertRules = await dataStore.GetAlertRulesAsync(SavedLocations);
+        await ReevaluateAlertsAsync();
+        Notify();
+    }
+
+    public async Task ToggleAlertRuleAsync(long ruleId, bool enabled)
     {
         await dataStore.ToggleAlertRuleAsync(ruleId, enabled);
-        AlertRules = await dataStore.GetAlertRulesAsync();
+        AlertRules = await dataStore.GetAlertRulesAsync(SavedLocations);
         await ReevaluateAlertsAsync();
         Notify();
     }
 
-    public async Task DeleteAlertRuleAsync(int ruleId)
+    public async Task DeleteAlertRuleAsync(long ruleId)
     {
-        await dataStore.DeleteAlertRuleAsync(ruleId);
-        AlertRules = await dataStore.GetAlertRulesAsync();
+        await dataStore.SoftDeleteAlertRuleAsync(ruleId);
+        AlertRules = await dataStore.GetAlertRulesAsync(SavedLocations);
         await ReevaluateAlertsAsync();
         Notify();
     }
 
-    public async Task AcknowledgeAlertLogAsync(int logId)
+    public async Task AcknowledgeAlertLogAsync(long logId)
     {
         await dataStore.AcknowledgeAlertLogAsync(logId);
         AlertLogs = await dataStore.GetAlertLogsAsync();
@@ -233,10 +241,8 @@ public class AppWeatherState(
                 Severity = alert.Severity,
                 Source = alert.Source,
                 RuleKey = alert.RuleKey
-            }, TimeSpan.FromHours(1));
+            }, AlertLogs, TimeSpan.FromHours(1));
         }
-
-        AlertLogs = await dataStore.GetAlertLogsAsync();
     }
 
     private void UpdateTheme()

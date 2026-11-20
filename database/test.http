@@ -1,0 +1,17 @@
+### Quick Supabase Data API Test (Step 3)
+### Replace sb_publishable_... with your Publishable key from Supabase Dashboard -> Settings -> API Keys.
+
+@url = https://sqgtwwlusvzitdeekwlf.supabase.co
+@key = sb_publishable_YOUR_PUBLISHABLE_KEY
+
+### 1. List active saved locations (soft-deleted rows excluded)
+GET {{url}}/rest/v1/saved_locations?select=*&deleted_at=is.null
+apikey: {{key}}
+
+### 2. List active custom alert rules
+GET {{url}}/rest/v1/alert_rules?select=*&deleted_at=is.null
+apikey: {{key}}
+
+### 3. List recent alert history logs
+GET {{url}}/rest/v1/alert_logs?select=*&deleted_at=is.null&order=triggered_at.desc&limit=20
+apikey: {{key}}

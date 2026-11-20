@@ -1,19 +1,24 @@
 using DynamicWeatherApp.Components;
 using DynamicWeatherApp.Data;
 using DynamicWeatherApp.Services;
-using Microsoft.EntityFrameworkCore;
+
+EnvFileLoader.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-var rawConnectionString = ConnectionStringHelper.ResolveRawConnectionString(builder.Configuration);
-if (ConnectionStringHelper.IsConfigured(rawConnectionString))
+var (supabaseUrl, supabaseKey) = SupabaseConfigHelper.Resolve(builder.Configuration);
+if (SupabaseConfigHelper.IsConfigured(supabaseUrl, supabaseKey))
 {
-    var npgsqlConn = ConnectionStringHelper.ToNpgsqlConnectionString(rawConnectionString!);
-    builder.Services.AddDbContextFactory<WeatherDbContext>(options =>
-        options.UseNpgsql(npgsqlConn));
+    var supabase = new Supabase.Client(
+        supabaseUrl!,
+        supabaseKey!,
+        new Supabase.SupabaseOptions { AutoConnectRealtime = false });
+
+    await supabase.InitializeAsync();
+    builder.Services.AddSingleton(supabase);
 }
 
 builder.Services.AddHttpClient("WeatherApi", client =>

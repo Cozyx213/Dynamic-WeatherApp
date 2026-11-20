@@ -8,26 +8,29 @@ namespace DynamicWeatherApp.Tests;
 public class WeatherAppCoreTests
 {
     [Fact]
-    public void ConnectionStringHelper_DetectsPlaceholderPassword()
+    public void SupabaseConfigHelper_DetectsPlaceholderAndValidConfig()
     {
-        var placeholder = "postgresql://postgres:[YOUR-DATABASE-PASSWORD]@db.pkcxnhttybegbpwkcwkq.supabase.co:5432/postgres";
-        Assert.False(ConnectionStringHelper.IsConfigured(placeholder));
-        Assert.False(ConnectionStringHelper.IsConfigured(""));
-        Assert.True(ConnectionStringHelper.IsConfigured("postgresql://postgres:secret123@db.pkcxnhttybegbpwkcwkq.supabase.co:5432/postgres"));
+        Assert.False(SupabaseConfigHelper.IsConfigured(
+            "https://sqgtwwlusvzitdeekwlf.supabase.co",
+            "sb_publishable_YOUR_PUBLISHABLE_KEY"));
+
+        Assert.False(SupabaseConfigHelper.IsConfigured("", "sb_publishable_abc123"));
+
+        Assert.True(SupabaseConfigHelper.IsConfigured(
+            "https://sqgtwwlusvzitdeekwlf.supabase.co",
+            "sb_publishable_real_example_key_123"));
     }
 
     [Fact]
-    public void ConnectionStringHelper_ParsesSupabasePostgresUri()
+    public void EnvFileLoader_ParsesEnvLinesCorrectly()
     {
-        var uri = "postgresql://postgres:my%40pass@db.pkcxnhttybegbpwkcwkq.supabase.co:5432/postgres";
-        var parsed = ConnectionStringHelper.ToNpgsqlConnectionString(uri);
+        Assert.Null(EnvFileLoader.ParseLine("# comment line"));
+        Assert.Null(EnvFileLoader.ParseLine("   "));
 
-        Assert.Contains("Host=db.pkcxnhttybegbpwkcwkq.supabase.co", parsed);
-        Assert.Contains("Port=5432", parsed);
-        Assert.Contains("Database=postgres", parsed);
-        Assert.Contains("Username=postgres", parsed);
-        Assert.Contains("Password=my@pass", parsed);
-        Assert.Contains("SSL Mode=Require", parsed);
+        var parsed = EnvFileLoader.ParseLine("SUPABASE_URL=\"https://sqgtwwlusvzitdeekwlf.supabase.co\"");
+        Assert.NotNull(parsed);
+        Assert.Equal("SUPABASE_URL", parsed.Value.Key);
+        Assert.Equal("https://sqgtwwlusvzitdeekwlf.supabase.co", parsed.Value.Value);
     }
 
     [Fact]
@@ -69,7 +72,7 @@ public class WeatherAppCoreTests
     {
         var snapshot = new WeatherSnapshot
         {
-            LocationName = "Manila",
+            LocationName = "Cebu City",
             Current = new CurrentConditions
             {
                 TemperatureC = 36.2,

@@ -8,7 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageReference Include="Supabase" Version="1.1.1" />
   </ItemGroup>
+
+  <Target Name="BuildTailwindCss" BeforeTargets="Build" Condition="Exists('node_modules/.bin/tailwindcss')">
+    <Exec Command="npm run css:build" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
 
 </Project>
