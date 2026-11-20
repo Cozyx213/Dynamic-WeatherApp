@@ -1,0 +1,18 @@
+# .NET / Blazor
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+.idea/
+
+# Secrets & local overrides
+appsettings.Local.json
+.env
+*.local.json
+
+# OS
+.DS_Store
+Thumbs.db
