@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/DynamicWeatherApp/DynamicWeatherApp.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DynamicWeatherApp.Tests/DynamicWeatherApp.Tests.csproj" />
+  </Folder>
 </Solution>
