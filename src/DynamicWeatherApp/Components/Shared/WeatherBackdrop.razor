@@ -1,0 +1,68 @@
+<div class="atmosphere-layer" aria-hidden="true">
+    @switch (ParticleMode)
+    {
+        case "sun":
+            <div class="atmo-sun-glow"></div>
+            break;
+
+        case "clouds":
+            <div class="atmo-cloud atmo-cloud-1"></div>
+            <div class="atmo-cloud atmo-cloud-2"></div>
+            <div class="atmo-cloud atmo-cloud-3"></div>
+            break;
+
+        case "rain":
+            <div class="atmo-cloud atmo-cloud-1"></div>
+            @for (var i = 0; i < 24; i++)
+            {
+                var left = (i * 4.3) % 100;
+                var delay = (i * 0.17) % 1.4;
+                var dur = 0.85 + (i % 4) * 0.16;
+                <div class="atmo-rain-drop" style="left:@($"{left:0.0}%"); animation-delay:@($"{delay:0.00}s"); animation-duration:@($"{dur:0.00}s");"></div>
+            }
+            break;
+
+        case "storm":
+            <div class="atmo-lightning"></div>
+            <div class="atmo-cloud atmo-cloud-1"></div>
+            <div class="atmo-cloud atmo-cloud-2"></div>
+            @for (var i = 0; i < 28; i++)
+            {
+                var left = (i * 3.7) % 100;
+                var delay = (i * 0.13) % 1.2;
+                var dur = 0.72 + (i % 3) * 0.14;
+                <div class="atmo-rain-drop" style="left:@($"{left:0.0}%"); animation-delay:@($"{delay:0.00}s"); animation-duration:@($"{dur:0.00}s");"></div>
+            }
+            break;
+
+        case "snow":
+            @for (var i = 0; i < 26; i++)
+            {
+                var left = (i * 4.1) % 100;
+                var delay = (i * 0.31) % 6.5;
+                var dur = 5.5 + (i % 5) * 1.1;
+                var size = 4 + (i % 4);
+                <div class="atmo-snow-flake" style="left:@($"{left:0.0}%"); width:@($"{size}px"); height:@($"{size}px"); animation-delay:@($"{delay:0.00}s"); animation-duration:@($"{dur:0.00}s");"></div>
+            }
+            break;
+
+        case "stars":
+            @for (var i = 0; i < 32; i++)
+            {
+                var left = (i * 19.3 + 5) % 96;
+                var top = (i * 11.7 + 4) % 62;
+                var delay = (i * 0.27) % 4.0;
+                <div class="atmo-star" style="left:@($"{left:0.0}%"); top:@($"{top:0.0}%"); animation-delay:@($"{delay:0.00}s");"></div>
+            }
+            break;
+
+        case "fog":
+            <div class="atmo-fog-band atmo-fog-1"></div>
+            <div class="atmo-fog-band atmo-fog-2"></div>
+            break;
+    }
+</div>
+
+@code {
+    [Parameter] public string ParticleMode { get; set; } = "sun";
+}

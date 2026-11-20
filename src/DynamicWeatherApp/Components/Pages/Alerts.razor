@@ -1,0 +1,275 @@
+@page "/alerts"
+@implements IDisposable
+@inject AppWeatherState WeatherState
+
+<PageTitle>Weather Alerts — Dynamic WeatherApp</PageTitle>
+
+<div class="section-header" style="margin-bottom: 18px;">
+    <div>
+        <h1 class="hero-city" style="font-size: 1.65rem;">Weather Alerts & Custom Rules</h1>
+        <div style="color: var(--text-secondary); font-size: 0.92rem; margin-top: 4px;">
+            Live advisories for <strong>@(WeatherState.SelectedLocation?.DisplayName ?? "Selected City")</strong> plus persistent threshold rules.
+        </div>
+    </div>
+    <button type="button" class="btn-ghost" @onclick="WeatherState.RefreshCurrentWeatherAsync">
+        ↻ Re-evaluate Live Alerts
+    </button>
+</div>
+
+<div class="alerts-grid">
+    <!-- Active Advisories -->
+    <section class="glass-card">
+        <div class="section-header">
+            <h2 class="section-title">Active Advisories (@WeatherState.ActiveAlerts.Count)</h2>
+            <span class="mono" style="font-size: 0.75rem; color: var(--text-muted);">System + Custom</span>
+        </div>
+
+        @if (WeatherState.ActiveAlerts.Count == 0)
+        {
+            <div class="result-panel" style="text-align: center; padding: 28px 16px;">
+                <div style="font-size: 1.6rem; margin-bottom: 6px;">✓</div>
+                <strong>All Clear</strong>
+                <p style="margin: 6px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+                    No severe weather advisories or custom alert rules are triggered for @(WeatherState.SelectedLocation?.Name ?? "this city") right now.
+                </p>
+            </div>
+        }
+        else
+        {
+            @foreach (var alert in WeatherState.ActiveAlerts)
+            {
+                var sev = alert.Severity.ToString().ToLowerInvariant();
+                <div class="alert-card @sev">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <span class="severity-tag @sev">@alert.Severity</span>
+                            <strong>@alert.Title</strong>
+                        </div>
+                        <span class="mono" style="font-size: 0.78rem; color: var(--text-secondary);">@alert.MetricReadout · @alert.Source</span>
+                    </div>
+                    <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">@alert.Message</p>
+                </div>
+            }
+        }
+    </section>
+
+    <!-- Custom Rule Builder -->
+    <section class="glass-card">
+        <div class="section-header">
+            <h2 class="section-title">Create Custom Alert Rule</h2>
+            <span class="mono" style="font-size: 0.74rem; color: var(--accent);">@WeatherState.StorageLabel</span>
+        </div>
+
+        <div class="form-grid">
+            <div class="field-group" style="grid-column: 1 / -1;">
+                <label class="field-label">Alert Label</label>
+                <input class="field-input" placeholder="e.g. Afternoon Heat Spike" @bind="_newRuleLabel" />
+            </div>
+
+            <div class="field-group">
+                <label class="field-label">City</label>
+                <select class="field-select" @bind="_newRuleLocationId">
+                    @foreach (var city in WeatherState.SavedLocations)
+                    {
+                        <option value="@city.Id">@city.DisplayName</option>
+                    }
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label class="field-label">Metric</label>
+                <select class="field-select" @bind="_newRuleMetric">
+                    @foreach (var metric in Enum.GetValues<AlertMetric>())
+                    {
+                        <option value="@metric">@AlertEvaluationService.FormatMetricName(metric)</option>
+                    }
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label class="field-label">Condition</label>
+                <select class="field-select" @bind="_newRuleOperator">
+                    <option value="@ComparisonOperator.GreaterOrEqual">At or above (≥)</option>
+                    <option value="@ComparisonOperator.LessOrEqual">At or below (≤)</option>
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label class="field-label">Threshold</label>
+                <input class="field-input mono" type="number" step="0.5" @bind="_newRuleThreshold" />
+            </div>
+
+            <div class="field-group">
+                <label class="field-label">Severity</label>
+                <select class="field-select" @bind="_newRuleSeverity">
+                    <option value="@AlertSeverity.Info">Info</option>
+                    <option value="@AlertSeverity.Warning">Warning</option>
+                    <option value="@AlertSeverity.Critical">Critical</option>
+                </select>
+            </div>
+        </div>
+
+        <button type="button" class="btn-primary" style="width: 100%;" @onclick="CreateRuleAsync">
+            + Save Alert Rule
+        </button>
+
+        @if (!string.IsNullOrWhiteSpace(_formFeedback))
+        {
+            <div style="margin-top: 10px; font-size: 0.84rem; color: var(--accent);">@_formFeedback</div>
+        }
+    </section>
+</div>
+
+<!-- Saved Rules -->
+<section class="glass-card" style="margin-bottom: 18px;">
+    <div class="section-header">
+        <h2 class="section-title">Configured Alert Rules (@WeatherState.AlertRules.Count)</h2>
+    </div>
+
+    @if (WeatherState.AlertRules.Count == 0)
+    {
+        <p style="margin: 0; color: var(--text-secondary); font-size: 0.9rem;">No custom rules yet. Create one above to monitor specific thresholds.</p>
+    }
+    else
+    {
+        @foreach (var rule in WeatherState.AlertRules)
+        {
+            var sev = rule.Severity.ToString().ToLowerInvariant();
+            var op = rule.Operator == ComparisonOperator.GreaterOrEqual ? "≥" : "≤";
+            <div class="rule-row">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span class="severity-tag @sev">@rule.Severity</span>
+                        <strong>@rule.Label</strong>
+                        @if (!rule.IsEnabled)
+                        {
+                            <span class="mono" style="font-size: 0.72rem; color: var(--text-muted);">(Paused)</span>
+                        }
+                    </div>
+                    <div style="font-size: 0.83rem; color: var(--text-secondary); margin-top: 3px;">
+                        @(rule.SavedLocation?.DisplayName ?? $"Location #{rule.SavedLocationId}") ·
+                        @AlertEvaluationService.FormatMetricName(rule.Metric) @op <span class="mono">@rule.Threshold</span>
+                    </div>
+                </div>
+
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn-ghost" @onclick="() => WeatherState.ToggleAlertRuleAsync(rule.Id, !rule.IsEnabled)">
+                        @(rule.IsEnabled ? "Pause" : "Enable")
+                    </button>
+                    <button type="button" class="btn-ghost" @onclick="() => WeatherState.DeleteAlertRuleAsync(rule.Id)">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        }
+    }
+</section>
+
+<!-- Alert History Log -->
+<section class="glass-card" style="margin-bottom: 18px;">
+    <div class="section-header">
+        <h2 class="section-title">Alert History (@WeatherState.AlertLogs.Count)</h2>
+        @if (WeatherState.AlertLogs.Any(l => l.IsAcknowledged))
+        {
+            <button type="button" class="btn-ghost" @onclick="WeatherState.ClearAcknowledgedLogsAsync">
+                Clear Acknowledged
+            </button>
+        }
+    </div>
+
+    @if (WeatherState.AlertLogs.Count == 0)
+    {
+        <p style="margin: 0; color: var(--text-secondary); font-size: 0.9rem;">Triggered advisories will be logged here automatically.</p>
+    }
+    else
+    {
+        @foreach (var log in WeatherState.AlertLogs)
+        {
+            var sev = log.Severity.ToString().ToLowerInvariant();
+            <div class="rule-row" style="@(log.IsAcknowledged ? "opacity: 0.58;" : "")">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span class="severity-tag @sev">@log.Severity</span>
+                        <strong>@log.Title</strong>
+                        <span class="mono" style="font-size: 0.74rem; color: var(--text-muted);">
+                            @log.LocationName · @log.TriggeredAtUtc.ToLocalTime().ToString("MMM d, HH:mm")
+                        </span>
+                    </div>
+                    <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 3px;">@log.Message</div>
+                </div>
+                @if (!log.IsAcknowledged)
+                {
+                    <button type="button" class="btn-ghost" @onclick="() => WeatherState.AcknowledgeAlertLogAsync(log.Id)">
+                        Acknowledge
+                    </button>
+                }
+                else
+                {
+                    <span class="mono" style="font-size: 0.75rem; color: var(--text-muted);">Acknowledged</span>
+                }
+            </div>
+        }
+    }
+</section>
+
+<div class="status-note">
+    <strong>Storage:</strong> @WeatherState.StorageLabel — @WeatherState.StorageStatusDetail
+</div>
+
+@code {
+    private string _newRuleLabel = string.Empty;
+    private int _newRuleLocationId;
+    private AlertMetric _newRuleMetric = AlertMetric.Temperature;
+    private ComparisonOperator _newRuleOperator = ComparisonOperator.GreaterOrEqual;
+    private double _newRuleThreshold = 34;
+    private AlertSeverity _newRuleSeverity = AlertSeverity.Warning;
+    private string? _formFeedback;
+
+    protected override void OnInitialized()
+    {
+        WeatherState.OnStateChanged += HandleStateChanged;
+        SyncDefaultLocation();
+    }
+
+    private void SyncDefaultLocation()
+    {
+        if (_newRuleLocationId == 0)
+        {
+            _newRuleLocationId = WeatherState.SelectedLocation?.Id
+                                 ?? WeatherState.SavedLocations.FirstOrDefault()?.Id
+                                 ?? 0;
+        }
+    }
+
+    private async Task CreateRuleAsync()
+    {
+        SyncDefaultLocation();
+        if (_newRuleLocationId == 0) return;
+
+        var label = string.IsNullOrWhiteSpace(_newRuleLabel)
+            ? $"{AlertEvaluationService.FormatMetricName(_newRuleMetric)} Alert"
+            : _newRuleLabel.Trim();
+
+        await WeatherState.AddAlertRuleAsync(new AlertRule
+        {
+            SavedLocationId = _newRuleLocationId,
+            Label = label,
+            Metric = _newRuleMetric,
+            Operator = _newRuleOperator,
+            Threshold = _newRuleThreshold,
+            Severity = _newRuleSeverity,
+            IsEnabled = true
+        });
+
+        _newRuleLabel = string.Empty;
+        _formFeedback = $"Saved rule \"{label}\" to {WeatherState.StorageLabel}.";
+    }
+
+    private void HandleStateChanged()
+    {
+        SyncDefaultLocation();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => WeatherState.OnStateChanged -= HandleStateChanged;
+}

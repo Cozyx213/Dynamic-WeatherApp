@@ -1,23 +1,97 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject AppWeatherState WeatherState
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+<div class="weather-shell @WeatherState.CurrentTheme.CssClass @(WeatherState.Preference.AnimationsEnabled ? "" : "animations-paused")">
+    <WeatherBackdrop ParticleMode="@WeatherState.CurrentTheme.ParticleMode" />
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <div class="shell-content">
+        <header class="topbar">
+            <a href="/" class="brand-group">
+                <div class="brand-mark">@WeatherState.CurrentTheme.IconGlyph</div>
+                <div>
+                    <div class="brand-title">Dynamic WeatherApp</div>
+                    <div class="brand-sub">@WeatherState.CurrentTheme.Label</div>
+                </div>
+            </a>
 
-        <article class="content px-4">
+            <nav class="nav-pills" aria-label="Main navigation">
+                <NavLink href="/" Match="NavLinkMatch.All" class="nav-pill">
+                    <span>Live Conditions</span>
+                </NavLink>
+                <NavLink href="/tools" class="nav-pill">
+                    <span>Mini Tools</span>
+                </NavLink>
+                <NavLink href="/alerts" class="nav-pill">
+                    <span>Alerts</span>
+                    @if (WeatherState.ActiveAlerts.Count > 0)
+                    {
+                        <span class="pill-count">@WeatherState.ActiveAlerts.Count</span>
+                    }
+                </NavLink>
+            </nav>
+
+            <div class="topbar-controls">
+                <button type="button"
+                        class="ctrl-btn mono"
+                        title="Switch temperature and wind units"
+                        @onclick="WeatherState.ToggleTemperatureUnitAsync">
+                    °@WeatherState.Preference.TemperatureUnit
+                </button>
+
+                <select class="ctrl-select"
+                        aria-label="Dynamic atmosphere theme"
+                        value="@WeatherState.Preference.ThemeOverride"
+                        @onchange="OnThemeOverrideChanged">
+                    <option value="auto">Sky: Live Auto</option>
+                    @foreach (var theme in WeatherThemeService.AllThemes)
+                    {
+                        <option value="@theme.Key">@theme.IconGlyph @theme.Label</option>
+                    }
+                </select>
+
+                <button type="button"
+                        class="ctrl-btn"
+                        title="Toggle sky animations"
+                        @onclick="WeatherState.ToggleAnimationsAsync">
+                    @(WeatherState.Preference.AnimationsEnabled ? "Motion: On" : "Motion: Off")
+                </button>
+
+                <span class="db-badge" title="@WeatherState.StorageStatusDetail">
+                    <span class="db-dot @(WeatherState.IsUsingSupabase ? "online" : "fallback")"></span>
+                    <span>@(WeatherState.IsUsingSupabase ? "Supabase" : "Local")</span>
+                </span>
+            </div>
+        </header>
+
+        <AlertBanner />
+
+        <main>
             @Body
-        </article>
-    </main>
+        </main>
+    </div>
 </div>
 
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        WeatherState.OnStateChanged += HandleStateChanged;
+        await WeatherState.EnsureInitializedAsync();
+    }
+
+    private async Task OnThemeOverrideChanged(ChangeEventArgs e)
+    {
+        var key = e.Value?.ToString() ?? "auto";
+        await WeatherState.SetThemeOverrideAsync(key);
+    }
+
+    private void HandleStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        WeatherState.OnStateChanged -= HandleStateChanged;
+    }
+}

@@ -1,7 +1,180 @@
 ﻿@page "/"
+@implements IDisposable
+@inject AppWeatherState WeatherState
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Live Conditions — Dynamic WeatherApp</PageTitle>
 
-<h1>Hello, world!</h1>
+<CitySearchBar />
 
-Welcome to your new app.
+@if (WeatherState.IsLoading && WeatherState.CurrentSnapshot is null)
+{
+    <div class="glass-card" style="text-align: center; padding: 48px 20px;">
+        <div style="font-size: 2rem; margin-bottom: 10px;">⛅</div>
+        <div style="font-weight: 600;">Fetching live atmospheric telemetry...</div>
+    </div>
+}
+else if (WeatherState.CurrentSnapshot is { } snap)
+{
+    var cur = snap.Current;
+    var today = snap.Daily.FirstOrDefault();
+    var dew = WeatherToolsCalculator.CalculateDewPoint(cur.TemperatureC, cur.RelativeHumidity);
+    var compass = WeatherToolsCalculator.WindDirectionCompass(cur.WindDirectionDegrees);
+
+    <div class="dashboard-grid">
+        <section class="glass-card hero-card">
+            <div class="hero-top">
+                <div>
+                    <h1 class="hero-city">@snap.LocationName@(string.IsNullOrWhiteSpace(snap.Country) ? "" : $", {snap.Country}")</h1>
+                    <div class="hero-meta">
+                        @snap.Latitude.ToString("0.00")°, @snap.Longitude.ToString("0.00")° · @snap.Timezone
+                        @if (snap.IsOfflineDemo)
+                        {
+                            <span> · Demo Telemetry (Offline)</span>
+                        }
+                        else
+                        {
+                            <span> · Live Open-Meteo</span>
+                        }
+                    </div>
+                </div>
+                <button type="button" class="btn-ghost" @onclick="WeatherState.RefreshCurrentWeatherAsync" disabled="@WeatherState.IsLoading">
+                    @(WeatherState.IsLoading ? "Refreshing..." : "↻ Refresh")
+                </button>
+            </div>
+
+            <div class="hero-temp-row">
+                <div>
+                    <div class="hero-temp">@WeatherState.FormatTemp(cur.TemperatureC)</div>
+                    <div style="color: var(--text-secondary); margin-top: 6px; font-size: 0.95rem;">
+                        Feels like <strong>@WeatherState.FormatTempDetailed(cur.FeelsLikeC)</strong>
+                        @if (today is not null)
+                        {
+                            <span> · H: @WeatherState.FormatTemp(today.TempMaxC) / L: @WeatherState.FormatTemp(today.TempMinC)</span>
+                        }
+                    </div>
+                </div>
+
+                <div class="hero-condition">
+                    <div class="hero-glyph">@WeatherThemeService.GetIconForCode(cur.WeatherCode, cur.IsDay)</div>
+                    <div class="hero-condition-label">@cur.ConditionLabel</div>
+                    <div style="font-size: 0.8rem; color: var(--text-muted);">
+                        @(cur.IsDay ? "Daylight" : "Nighttime") · Cloud @cur.CloudCoverPercent%
+                    </div>
+                </div>
+            </div>
+
+            <div class="hero-footer">
+                <span>🌅 Sunrise: <strong class="mono">@FormatClock(cur.SunriseIso)</strong></span>
+                <span>🌇 Sunset: <strong class="mono">@FormatClock(cur.SunsetIso)</strong></span>
+                <span>🌬 AQI: <strong class="mono">@snap.AirQuality.UsAqi</strong> (@snap.AirQuality.Category)</span>
+                <span>PM2.5: <strong class="mono">@snap.AirQuality.Pm25.ToString("0.0")</strong> µg/m³</span>
+            </div>
+        </section>
+
+        <section class="metrics-grid" aria-label="Atmospheric telemetry">
+            <div class="metric-tile">
+                <span class="metric-label">Humidity & Dew Point</span>
+                <span class="metric-value">@cur.RelativeHumidity%</span>
+                <span class="metric-sub">Dew @WeatherState.FormatTempDetailed(dew.DewPointC) · @dew.ComfortLevel</span>
+            </div>
+
+            <div class="metric-tile">
+                <span class="metric-label">Wind & Gusts</span>
+                <span class="metric-value">@WeatherState.FormatWind(cur.WindSpeedKmh)</span>
+                <span class="metric-sub">@compass (@cur.WindDirectionDegrees°) · Gusts @WeatherState.FormatWind(cur.WindGustsKmh)</span>
+            </div>
+
+            <div class="metric-tile">
+                <span class="metric-label">UV Index</span>
+                <span class="metric-value">@cur.UvIndex.ToString("0.0")</span>
+                <span class="metric-sub">@WeatherToolsCalculator.CalculateUvSafety(cur.UvIndex, 3).RiskCategory · @WeatherToolsCalculator.CalculateUvSafety(cur.UvIndex, 3).RecommendedSpf</span>
+            </div>
+
+            <div class="metric-tile">
+                <span class="metric-label">Barometric Pressure</span>
+                <span class="metric-value">@cur.PressureHpa.ToString("0") hPa</span>
+                <span class="metric-sub">@WeatherToolsCalculator.HpaToInHg(cur.PressureHpa).ToString("0.00") inHg · @(cur.PressureHpa >= 1015 ? "High / Stable" : "Low / Unsettled")</span>
+            </div>
+
+            <div class="metric-tile">
+                <span class="metric-label">Rain Probability</span>
+                <span class="metric-value">@cur.PrecipitationProbability%</span>
+                <span class="metric-sub">Current precip: @cur.PrecipitationMm.ToString("0.0") mm</span>
+            </div>
+
+            <div class="metric-tile">
+                <span class="metric-label">Visibility</span>
+                <span class="metric-value">@cur.VisibilityKm.ToString("0.0") km</span>
+                <span class="metric-sub">@(cur.VisibilityKm >= 10 ? "Clear horizon" : cur.VisibilityKm >= 4 ? "Light haze" : "Reduced visibility")</span>
+            </div>
+        </section>
+    </div>
+
+    <section class="glass-card" style="margin-bottom: 18px;">
+        <div class="section-header">
+            <h2 class="section-title">24-Hour Timeline</h2>
+            <span class="mono" style="font-size: 0.78rem; color: var(--text-muted);">Updated @snap.FetchedAtUtc.ToLocalTime().ToString("HH:mm")</span>
+        </div>
+
+        <div class="hourly-strip">
+            @for (var i = 0; i < snap.Hourly.Count; i++)
+            {
+                var h = snap.Hourly[i];
+                <div class="hourly-item @(i == 0 ? "now" : "")">
+                    <span class="mono" style="font-size: 0.76rem; color: var(--text-secondary);">@(i == 0 ? "Now" : h.Time.ToString("HH:mm"))</span>
+                    <span style="font-size: 1.4rem;">@WeatherThemeService.GetIconForCode(h.WeatherCode, h.IsDay)</span>
+                    <strong class="mono" style="font-size: 1.02rem;">@WeatherState.FormatTemp(h.TemperatureC)</strong>
+                    <span class="mono" style="font-size: 0.72rem; color: #7dd3fc;">💧 @h.PrecipitationProbability%</span>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="glass-card">
+        <div class="section-header">
+            <h2 class="section-title">7-Day Outlook</h2>
+            <a href="/tools" class="btn-ghost">Open Mini Weather Tools →</a>
+        </div>
+
+        @{
+            var weekMin = snap.Daily.Count > 0 ? snap.Daily.Min(d => d.TempMinC) : 0;
+            var weekMax = snap.Daily.Count > 0 ? snap.Daily.Max(d => d.TempMaxC) : 40;
+            var span = Math.Max(1, weekMax - weekMin);
+        }
+
+        <div class="daily-list">
+            @foreach (var day in snap.Daily)
+            {
+                var leftPct = ((day.TempMinC - weekMin) / span) * 100.0;
+                var widthPct = Math.Max(8.0, ((day.TempMaxC - day.TempMinC) / span) * 100.0);
+                <div class="daily-row">
+                    <strong>@(day.Date == DateOnly.FromDateTime(DateTime.Now) ? "Today" : day.Date.ToString("ddd, MMM d"))</strong>
+                    <span style="font-size: 1.35rem; text-align: center;">@WeatherThemeService.GetIconForCode(day.WeatherCode, true)</span>
+                    <span style="color: var(--text-secondary); font-size: 0.9rem;">@day.ConditionLabel</span>
+                    <span class="mono" style="font-size: 0.8rem; color: #7dd3fc;">💧 @day.PrecipitationProbabilityMax%</span>
+                    <div class="temp-bar-wrap" style="display: flex; align-items: center; gap: 8px;">
+                        <span class="mono" style="font-size: 0.82rem; color: var(--text-muted); width: 32px; text-align: right;">@WeatherState.FormatTemp(day.TempMinC)</span>
+                        <div class="temp-bar-track" style="flex: 1;">
+                            <div class="temp-bar-fill" style="left:@($"{leftPct:0.#}%"); width:@($"{widthPct:0.#}%");"></div>
+                        </div>
+                        <span class="mono" style="font-size: 0.85rem; font-weight: 700; width: 32px;">@WeatherState.FormatTemp(day.TempMaxC)</span>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        WeatherState.OnStateChanged += HandleStateChanged;
+    }
+
+    private static string FormatClock(string iso)
+        => DateTime.TryParse(iso, out var dt) ? dt.ToString("HH:mm") : "--:--";
+
+    private void HandleStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => WeatherState.OnStateChanged -= HandleStateChanged;
+}

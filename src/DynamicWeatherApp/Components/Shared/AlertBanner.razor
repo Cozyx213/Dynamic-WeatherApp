@@ -1,0 +1,24 @@
+@inject AppWeatherState WeatherState
+
+@if (WeatherState.ActiveAlerts.Count > 0)
+{
+    var topAlert = WeatherState.ActiveAlerts[0];
+    var severityClass = topAlert.Severity.ToString().ToLowerInvariant();
+    <div class="alert-banner severity-@severityClass" role="status">
+        <div class="alert-banner-main">
+            <span class="severity-tag @severityClass">@topAlert.Severity</span>
+            <strong>@topAlert.Title</strong>
+            <span style="color: var(--text-secondary); font-size: 0.9rem;">@topAlert.Message</span>
+        </div>
+        <a href="/alerts" class="btn-ghost" style="white-space: nowrap;">
+            @if (WeatherState.ActiveAlerts.Count > 1)
+            {
+                <span>View all @WeatherState.ActiveAlerts.Count alerts →</span>
+            }
+            else
+            {
+                <span>Inspect alert →</span>
+            }
+        </a>
+    </div>
+}

@@ -1,0 +1,132 @@
+@inject WeatherApiService WeatherApi
+@inject AppWeatherState WeatherState
+
+<div class="location-toolbar">
+    <div class="search-row">
+        <div class="search-input-wrap">
+            <span class="search-icon">⌕</span>
+            <input class="search-input"
+                   type="search"
+                   placeholder="Search any city worldwide (e.g. Cebu, Tokyo, Reykjavik, Paris)..."
+                   value="@_query"
+                   @oninput="OnQueryInput"
+                   @onkeydown="OnKeyDown" />
+
+            @if (_results.Count > 0)
+            {
+                <div class="search-dropdown">
+                    @foreach (var item in _results)
+                    {
+                        <button type="button" class="search-result-item" @onclick="() => SelectSearchResultAsync(item)">
+                            <div>
+                                <strong>@item.Name</strong>
+                                <div style="font-size: 0.78rem; color: var(--text-muted);">@item.Subtitle</div>
+                            </div>
+                            <span class="mono" style="font-size: 0.75rem; color: var(--text-secondary);">
+                                @item.Latitude.ToString("0.00"), @item.Longitude.ToString("0.00")
+                            </span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+        <button type="button" class="btn-primary" @onclick="() => RunSearchAsync()" disabled="@_searching">
+            @(_searching ? "Searching..." : "Search")
+        </button>
+    </div>
+
+    <div class="saved-cities-strip">
+        @foreach (var city in WeatherState.SavedLocations)
+        {
+            var isSelected = WeatherState.SelectedLocation?.Id == city.Id;
+            <div class="city-chip @(isSelected ? "selected" : "")" @onclick="() => WeatherState.SelectLocationAsync(city)">
+                <span>@city.Name</span>
+                @if (!string.IsNullOrWhiteSpace(city.Country))
+                {
+                    <span style="font-size: 0.75rem; color: var(--text-muted);">@city.Country</span>
+                }
+                <button type="button"
+                        class="chip-action"
+                        title="@(city.IsDefault ? "Default city" : "Set as default city")"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => WeatherState.SetDefaultLocationAsync(city.Id)">
+                    @(city.IsDefault ? "★" : "☆")
+                </button>
+                @if (WeatherState.SavedLocations.Count > 1)
+                {
+                    <button type="button"
+                            class="chip-action"
+                            title="Remove saved city"
+                            @onclick:stopPropagation="true"
+                            @onclick="() => WeatherState.RemoveLocationAsync(city.Id)">
+                        ✕
+                    </button>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private string _query = string.Empty;
+    private List<GeoSearchResult> _results = [];
+    private bool _searching;
+    private CancellationTokenSource? _debounceCts;
+
+    private async Task OnQueryInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? string.Empty;
+        _debounceCts?.Cancel();
+
+        if (_query.Trim().Length < 2)
+        {
+            _results.Clear();
+            return;
+        }
+
+        _debounceCts = new CancellationTokenSource();
+        var token = _debounceCts.Token;
+
+        try
+        {
+            await Task.Delay(280, token);
+            await RunSearchAsync(token);
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await RunSearchAsync();
+        }
+        else if (e.Key == "Escape")
+        {
+            _results.Clear();
+        }
+    }
+
+    private async Task RunSearchAsync(CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(_query) || _query.Trim().Length < 2) return;
+        _searching = true;
+        try
+        {
+            _results = await WeatherApi.SearchCitiesAsync(_query, ct);
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private async Task SelectSearchResultAsync(GeoSearchResult city)
+    {
+        _results.Clear();
+        _query = string.Empty;
+        await WeatherState.AddAndSelectCityAsync(city);
+    }
+}
